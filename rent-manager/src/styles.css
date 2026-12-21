@@ -1,0 +1,13 @@
+:root {
+  --ink: #1f3a4d; --line: #d9dee3; --muted: #5d6b77;
+  --ok: #2f7d4f; --vacant: #dfe5ea; --bad: #b3261e; --bg: #f6f7f8;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: #1b1f23;
+  font-family: system-ui, -apple-system, 'Noto Sans Telugu', 'Noto Sans Kannada', 'Segoe UI', Roboto, sans-serif;
+  font-size: 16px; line-height: 1.5; }
+button { font: inherit; cursor: pointer; }
+.primary { background: var(--ink); color: #fff; border: 0; border-radius: 12px; padding: .9rem 1rem;
+  font-size: 1.05rem; font-weight: 600; min-height: 48px; }
+.primary:disabled { opacity: .6; }
+:focus-visible { outline: 3px solid #5b9bd5; outline-offset: 2px; }

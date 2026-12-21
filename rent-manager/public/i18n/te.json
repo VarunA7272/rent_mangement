@@ -1,0 +1,14 @@
+{
+  "app": { "title": "Rent Manager" },
+  "nav": { "rooms": "Rooms", "payments": "Payments", "dashboard": "Summary" },
+  "auth": {
+    "email": "Email", "password": "Password", "login": "Log in", "logout": "Log out",
+    "error": "Wrong email or password. Try again."
+  },
+  "rooms": { "floor": "Floor", "occupied": "Occupied", "vacant": "Vacant" },
+  "common": {
+    "loading": "Loading…",
+    "error": "Could not load data. Check your internet and try again.",
+    "comingSoon": "This screen is coming soon."
+  }
+}
