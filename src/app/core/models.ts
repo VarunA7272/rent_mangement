@@ -27,3 +27,32 @@ export interface Payment {
 export interface RentBalance {
   id: string; tenant_id: string; month: string; amount_due: number; paid: number; pending: number;
 }
+
+export type ClaimStatus = 'pending' | 'confirmed' | 'rejected';
+export type RequestCategory = 'plumbing' | 'electrical' | 'cleaning' | 'appliance' | 'other';
+export type RequestStatus = 'open' | 'in_progress' | 'resolved' | 'closed';
+
+export interface PaymentClaim {
+  id: string; tenant_id: string; rent_entry_id: string | null;
+  amount: number; method: PayMethod; paid_on: string; note: string | null;
+  status: ClaimStatus; payment_id: string | null;
+  rejection_reason: string | null; created_at: string;
+  tenant?: { name: string; phone: string | null; unit_id: string } | null;
+}
+export interface MaintenanceRequest {
+  id: string; tenant_id: string; unit_id: string | null;
+  category: RequestCategory; description: string | null;
+  status: RequestStatus; landlord_note: string | null;
+  created_at: string; resolved_at: string | null;
+  tenant?: { name: string; phone: string | null } | null;
+  unit?: { room_number: number; floor: number } | null;
+}
+export interface TenantPortalData {
+  tenant_name: string; room_number: number; floor: number;
+  building_name: string | null; upi_id: string | null; owner_name: string | null;
+  total_pending: number;
+  current_month: { month: string; amount_due: number; paid: number; pending: number } | null;
+  recent_receipts: { receipt_no: number; amount: number; method: string; paid_on: string; month: string }[];
+  claims: { id: string; amount: number; method: string; paid_on: string; status: ClaimStatus; rejection_reason: string | null; created_at: string }[];
+  requests: { id: string; category: RequestCategory; description: string | null; status: RequestStatus; landlord_note: string | null; created_at: string }[];
+}

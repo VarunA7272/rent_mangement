@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { createClient, Session, SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from './supabase.config';
-import { Tenant, Unit } from './models';
+import { Building, MaintenanceRequest, Payment, PaymentClaim, PayMethod, RentBalance, Tenant, TenantPortalData, Unit } from './models';
 
 export class TenantSaveError extends Error {
   constructor(
@@ -29,6 +29,9 @@ export class SupabaseService {
   }
   signOut() {
     return this.client.auth.signOut();
+  }
+  signUp(email: string, password: string) {
+    return this.client.auth.signUp({ email, password });
   }
 
   async getUnits(): Promise<Unit[]> {
@@ -103,5 +106,136 @@ export class SupabaseService {
 
       throw new TenantSaveError('status', statusFailure);
     }
+  }
+
+  // ---- building / onboarding ----
+  async getBuilding(): Promise<Building | null> {
+    const { data, error } = await this.client.from('building').select('*').limit(1).maybeSingle();
+    if (error) throw error;
+    return data as Building | null;
+  }
+  async saveBuilding(b: Partial<Building> & { name: string }): Promise<void> {
+    const existing = await this.getBuilding();
+    const { error } = existing
+      ? await this.client.from('building').update(b).eq('id', existing.id)
+      : await this.client.from('building').insert(b);
+    if (error) throw error;
+  }
+  async addUnitsBulk(floors: number, roomsPerFloor: number, defaultRent: number): Promise<number> {
+    const rows = [];
+    for (let f = 1; f <= floors; f++)
+      for (let r = 1; r <= roomsPerFloor; r++)
+        rows.push({ floor: f, room_number: f * 100 + r, default_rent: defaultRent, status: 'vacant' });
+    const { data, error } = await this.client.from('unit').insert(rows).select('id');
+    if (error) throw error;
+    return data?.length ?? 0;
+  }
+  async vacateTenant(tenantId: string, unitId: string): Promise<void> {
+    const { error } = await this.client.from('tenant')
+      .update({ is_active: false, move_out_date: new Date().toISOString().slice(0, 10) })
+      .eq('id', tenantId);
+    if (error) throw error;
+    await this.client.rpc('revoke_tenant_link', { p_tenant_id: tenantId });
+    const { error: unitError } = await this.client.from('unit')
+      .update({ status: 'vacant' }).eq('id', unitId);
+    if (unitError) throw unitError;
+  }
+
+  // ---- money loop ----
+  async ensureMonthlyEntries(month: string): Promise<void> {
+    const { error } = await this.client.rpc('generate_monthly_rent_entries', { p_month: month });
+    if (error) throw error;
+  }
+  async getBalances(month: string): Promise<RentBalance[]> {
+    const { data, error } = await this.client.from('rent_balance').select('*').eq('month', month);
+    if (error) throw error;
+    return (data ?? []) as RentBalance[];
+  }
+  async getAllBalances(): Promise<RentBalance[]> {
+    const { data, error } = await this.client.from('rent_balance').select('*').order('month');
+    if (error) throw error;
+    return (data ?? []) as RentBalance[];
+  }
+  async getRecentPayments(limit = 20): Promise<(Payment & { rent_entry?: { month: string; tenant_id: string } | null })[]> {
+    const { data, error } = await this.client.from('payment')
+      .select('*, rent_entry(month, tenant_id)')
+      .order('paid_on', { ascending: false }).order('receipt_no', { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    return (data ?? []) as never[];
+  }
+  async recordPayment(rentEntryId: string, amount: number, method: PayMethod): Promise<{ receipt_no: number }> {
+    const { data, error } = await this.client.rpc('record_payment', {
+      p_rent_entry_id: rentEntryId, p_amount: amount, p_method: method,
+    });
+    if (error) throw error;
+    return data as { receipt_no: number };
+  }
+
+  // ---- payment claims (tenant "I paid" -> landlord confirms) ----
+  async getPendingClaims(): Promise<PaymentClaim[]> {
+    const { data, error } = await this.client.from('payment_claim')
+      .select('*, tenant(name, phone, unit_id)')
+      .eq('status', 'pending').order('created_at');
+    if (error) throw error;
+    return (data ?? []) as PaymentClaim[];
+  }
+  async confirmClaim(claimId: string): Promise<{ receipt_no: number }> {
+    const { data, error } = await this.client.rpc('confirm_payment_claim', { p_claim_id: claimId });
+    if (error) throw error;
+    return data as { receipt_no: number };
+  }
+  async rejectClaim(claimId: string, reason: string): Promise<void> {
+    const { error } = await this.client.rpc('reject_payment_claim',
+      { p_claim_id: claimId, p_reason: reason });
+    if (error) throw error;
+  }
+
+  // ---- maintenance requests ----
+  async getRequests(): Promise<MaintenanceRequest[]> {
+    const { data, error } = await this.client.from('maintenance_request')
+      .select('*, tenant(name, phone), unit(room_number, floor)')
+      .order('created_at', { ascending: false }).limit(100);
+    if (error) throw error;
+    return (data ?? []) as MaintenanceRequest[];
+  }
+  async updateRequest(id: string, status: string, note: string | null): Promise<void> {
+    const { error } = await this.client.from('maintenance_request')
+      .update({ status, landlord_note: note,
+                resolved_at: status === 'resolved' ? new Date().toISOString() : null })
+      .eq('id', id);
+    if (error) throw error;
+  }
+
+  // ---- tenant portal link ----
+  async generateTenantLink(tenantId: string): Promise<string> {
+    const { data, error } = await this.client.rpc('generate_tenant_link', { p_tenant_id: tenantId });
+    if (error) throw error;
+    return `${location.origin}/t/${data as string}`;
+  }
+  async revokeTenantLink(tenantId: string): Promise<void> {
+    const { error } = await this.client.rpc('revoke_tenant_link', { p_tenant_id: tenantId });
+    if (error) throw error;
+  }
+
+  // ---- tenant portal (no login, token link) ----
+  async getTenantPortal(token: string): Promise<TenantPortalData> {
+    const { data, error } = await this.client.rpc('get_tenant_portal', { p_token: token });
+    if (error) throw error;
+    return data as TenantPortalData;
+  }
+  async submitPaymentClaim(token: string, amount: number, method: PayMethod, paidOn: string): Promise<void> {
+    const key = `${Date.now()}-${Math.random().toString(36).slice(2)}-${amount}`;
+    const { error } = await this.client.rpc('submit_payment_claim', {
+      p_token: token, p_amount: amount, p_method: method,
+      p_paid_on: paidOn, p_note: null, p_idempotency_key: key,
+    });
+    if (error) throw error;
+  }
+  async raiseRequest(token: string, category: string, description: string): Promise<void> {
+    const { error } = await this.client.rpc('raise_maintenance_request', {
+      p_token: token, p_category: category, p_description: description || null,
+    });
+    if (error) throw error;
   }
 }

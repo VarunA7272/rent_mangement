@@ -18,9 +18,10 @@ import { SupabaseService } from '../core/supabase.service';
     </header>
     <main><router-outlet /></main>
     <nav class="bottom">
+      <a routerLink="/dashboard" routerLinkActive="on"><span>🏠</span>Home</a>
       <a routerLink="/rooms" routerLinkActive="on"><span>🏢</span>{{ 'nav.rooms' | translate }}</a>
-      <a routerLink="/payments" routerLinkActive="on"><span>₹</span>{{ 'nav.payments' | translate }}</a>
-      <a routerLink="/dashboard" routerLinkActive="on"><span>📊</span>{{ 'nav.dashboard' | translate }}</a>
+      <a routerLink="/payments" routerLinkActive="on"><span>₹</span>Money</a>
+      <a routerLink="/requests" routerLinkActive="on"><span>🔧</span>Requests</a>
     </nav>
   `,
   styles: `
@@ -30,7 +31,7 @@ import { SupabaseService } from '../core/supabase.service';
     .top select { font-size: 1rem; padding: .4rem; border-radius: 8px; }
     .link { background: none; border: 0; color: #fff; text-decoration: underline; font-size: .9rem; }
     main { flex: 1; padding: 1rem; padding-bottom: 5.5rem; }
-    .bottom { position: fixed; inset: auto 0 0 0; display: grid; grid-template-columns: repeat(3, 1fr);
+    .bottom { position: fixed; inset: auto 0 0 0; display: grid; grid-template-columns: repeat(4, 1fr);
       background: #fff; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
     .bottom a { display: flex; flex-direction: column; align-items: center; gap: .15rem; padding: .6rem 0;
       color: var(--muted); text-decoration: none; font-size: .85rem; min-height: 56px; }

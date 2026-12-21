@@ -4,6 +4,7 @@ import { FormsModule, NgForm } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Tenant, Unit } from '../../core/models';
+import { waLink } from '../../core/format';
 import { SupabaseService, TenantSaveError } from '../../core/supabase.service';
 
 @Component({
@@ -51,7 +52,17 @@ import { SupabaseService, TenantSaveError } from '../../core/supabase.service';
             <dt>{{ 'tenant.rentDueDay' | translate }}</dt>
             <dd>{{ activeTenant.rent_due_day }}</dd>
           </dl>
-          <button class="primary" type="button" disabled>{{ 'tenant.markAsPaid' | translate }}</button>
+          <button class="primary" type="button" (click)="goPayments()">💰 Rent / Payment</button>
+          <button class="action" type="button" [disabled]="busy()" (click)="sendLink(activeTenant)">
+            💬 Send tenant app link on WhatsApp
+          </button>
+          <button class="action" type="button" [disabled]="busy()" (click)="stopLink(activeTenant)">
+            🚫 Stop tenant app link
+          </button>
+          <button class="action danger" type="button" [disabled]="busy()" (click)="vacate(activeTenant)">
+            👋 Tenant moved out
+          </button>
+          @if (actionMessage()) { <p class="ok-text">{{ actionMessage() }}</p> }
         </section>
       } @else {
         <form #tenantForm="ngForm" (ngSubmit)="save(tenantForm)" novalidate>
@@ -143,6 +154,10 @@ import { SupabaseService, TenantSaveError } from '../../core/supabase.service';
       font: inherit; font-size: 16px; }
     .field-error, .error { margin: 0 0 .4rem; color: var(--bad); }
     .primary { width: 100%; margin-top: .5rem; }
+    .action { width: 100%; min-height: 56px; margin-top: .6rem; font-size: 1rem;
+      font-weight: 700; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
+    .action.danger { color: var(--bad); }
+    .ok-text { color: var(--ok); font-weight: 700; }
     .save { min-height: 56px; }
   `,
 })
@@ -159,6 +174,8 @@ export class RoomDetail {
   protected readonly saving = signal(false);
   protected readonly saveError = signal<'insert' | 'status' | 'rollback' | 'unknown' | null>(null);
   protected readonly saveErrorKey = signal('tenant.saveErrors.unknown');
+  protected readonly busy = signal(false);
+  protected readonly actionMessage = signal('');
   protected readonly formValues = {
     name: '',
     phone: '',
@@ -188,6 +205,39 @@ export class RoomDetail {
       })
       .catch(() => this.loadFailed.set(true))
       .finally(() => this.loading.set(false));
+  }
+
+  protected goPayments(): void { void this.router.navigateByUrl('/payments'); }
+
+  protected async sendLink(tenant: Tenant): Promise<void> {
+    this.busy.set(true);
+    try {
+      const link = await this.sb.generateTenantLink(tenant.id);
+      const msg = `Namaste ${tenant.name}, this is your rent app link. ` +
+        `See your rent, tap "I Paid" after paying, and send complaints here: ${link}`;
+      window.open(waLink(tenant.phone, msg), '_blank');
+      this.actionMessage.set('✓ New link made. Old link stopped. WhatsApp opened.');
+    } catch { this.actionMessage.set('Could not make link. Try again.'); }
+    finally { this.busy.set(false); }
+  }
+
+  protected async stopLink(tenant: Tenant): Promise<void> {
+    this.busy.set(true);
+    try {
+      await this.sb.revokeTenantLink(tenant.id);
+      this.actionMessage.set('✓ Tenant app link stopped.');
+    } catch { this.actionMessage.set('Could not stop link. Try again.'); }
+    finally { this.busy.set(false); }
+  }
+
+  protected async vacate(tenant: Tenant): Promise<void> {
+    if (!confirm(`${tenant.name} moved out? Room will become vacant.`)) return;
+    this.busy.set(true);
+    try {
+      await this.sb.vacateTenant(tenant.id, tenant.unit_id);
+      await this.router.navigateByUrl('/rooms');
+    } catch { this.actionMessage.set('Could not save. Try again.'); }
+    finally { this.busy.set(false); }
   }
 
   protected back(): void {
