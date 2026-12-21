@@ -101,7 +101,7 @@ grant update (status, landlord_note, resolved_at)
 -- ------------------------------------------------------------ helpers
 create or replace function public.portal_tenant(p_token text)
 returns public.tenant
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_tenant public.tenant;
 begin
@@ -125,7 +125,7 @@ revoke all on function public.portal_tenant(text) from public, anon, authenticat
 -- Refresh a rent_entry status from its payments.
 create or replace function public.refresh_rent_status(p_entry_id uuid)
 returns void
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_due int; v_paid int;
 begin
@@ -148,7 +148,7 @@ create or replace function public.generate_monthly_rent_entries(
   p_month text default to_char(current_date, 'YYYY-MM')
 )
 returns int
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_count int;
 begin
@@ -173,7 +173,7 @@ create or replace function public.record_payment(
   p_paid_on date default current_date, p_note text default null
 )
 returns jsonb
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_entry public.rent_entry; v_payment public.payment;
 begin
@@ -201,7 +201,7 @@ grant execute on function public.record_payment(uuid, int, text, date, text) to 
 -- --------------------------------------------- landlord: tenant link
 create or replace function public.generate_tenant_link(p_tenant_id uuid)
 returns text
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_token text;
 begin
@@ -222,7 +222,7 @@ grant execute on function public.generate_tenant_link(uuid) to authenticated;
 
 create or replace function public.revoke_tenant_link(p_tenant_id uuid)
 returns void
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 begin
   update public.tenant_portal_access set revoked_at = now()
@@ -235,7 +235,7 @@ grant execute on function public.revoke_tenant_link(uuid) to authenticated;
 -- ------------------------------------------------ tenant portal API
 create or replace function public.get_tenant_portal(p_token text)
 returns jsonb
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_tenant public.tenant; v_result jsonb;
 begin
@@ -303,7 +303,7 @@ create or replace function public.submit_payment_claim(
   p_note text, p_idempotency_key text
 )
 returns jsonb
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_tenant public.tenant; v_claim public.payment_claim; v_entry uuid;
 begin
@@ -356,7 +356,7 @@ create or replace function public.raise_maintenance_request(
   p_token text, p_category text, p_description text
 )
 returns jsonb
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_tenant public.tenant; v_request public.maintenance_request;
 begin
@@ -388,7 +388,7 @@ grant execute on function public.raise_maintenance_request(text, text, text)
 -- --------------------------------------------- landlord claim review
 create or replace function public.confirm_payment_claim(p_claim_id uuid)
 returns jsonb
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare
   v_claim public.payment_claim;
@@ -438,7 +438,7 @@ create or replace function public.reject_payment_claim(
   p_claim_id uuid, p_reason text
 )
 returns jsonb
-language plpgsql security definer set search_path = public, pg_temp
+language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_claim public.payment_claim;
 begin
