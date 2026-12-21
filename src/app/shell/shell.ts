@@ -34,9 +34,9 @@ import { SupabaseService } from '../core/supabase.service';
     .bottom { position: fixed; inset: auto 0 0 0; display: grid; grid-template-columns: repeat(4, 1fr);
       background: #fff; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
     .bottom a { display: flex; flex-direction: column; align-items: center; gap: .15rem; padding: .6rem 0;
-      color: var(--muted); text-decoration: none; font-size: .85rem; min-height: 56px; }
+      color: #334155; text-decoration: none; font-size: .85rem; min-height: 56px; }
     .bottom a span { font-size: 1.4rem; line-height: 1; }
-    .bottom a.on { color: var(--ink); font-weight: 600; }
+    .bottom a.on { color: var(--ink); font-weight: 700; box-shadow: inset 0 3px 0 var(--ink); }
   `,
 })
 export class Shell {
