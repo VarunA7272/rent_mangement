@@ -6,6 +6,8 @@
 -- Every landlord row carries owner_id = their auth user id (filled by
 -- default auth.uid()); RLS restricts each landlord to their own rows.
 -- Tenants have no login: a private link token authorizes narrow RPCs.
+-- Landlords need admin approval (landlord_profile) before any
+-- data access; see bootstrap note near landlord_profile below.
 
 create extension if not exists pgcrypto;
 
@@ -73,31 +75,167 @@ select r.id, r.tenant_id, r.month, r.amount_due,
 from rent_entry r left join payment p on p.rent_entry_id = r.id
 group by r.id;
 
+-- ---------------------------------------------------------- profile
+create table if not exists public.landlord_profile (
+  user_id      uuid primary key references auth.users (id) on delete cascade,
+  email        text,
+  display_name text,
+  status       text not null default 'pending'
+               check (status in ('pending', 'approved', 'rejected')),
+  is_admin     boolean not null default false,
+  created_at   timestamptz not null default now(),
+  approved_at  timestamptz
+);
+
+-- Helpers used by policies below. Security definer so they can read
+-- landlord_profile without RLS recursion.
+create or replace function public.is_approved_landlord()
+returns boolean
+language sql stable security definer set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.landlord_profile
+    where user_id = auth.uid()
+      and (status = 'approved' or is_admin)
+  );
+$$;
+revoke all on function public.is_approved_landlord() from public, anon;
+grant execute on function public.is_approved_landlord() to authenticated;
+
+create or replace function public.is_admin()
+returns boolean
+language sql stable security definer set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.landlord_profile
+    where user_id = auth.uid() and is_admin
+  );
+$$;
+revoke all on function public.is_admin() from public, anon;
+grant execute on function public.is_admin() to authenticated;
+
+-- New sign-up -> pending profile, automatically.
+create or replace function public.handle_new_landlord()
+returns trigger
+language plpgsql security definer set search_path = public, pg_temp
+as $$
+begin
+  insert into public.landlord_profile (user_id, email, display_name)
+  values (new.id, new.email,
+          coalesce(new.raw_user_meta_data ->> 'display_name',
+                   new.raw_user_meta_data ->> 'full_name',
+                   new.raw_user_meta_data ->> 'name'))
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$$;
+revoke all on function public.handle_new_landlord() from public, anon, authenticated;
+
+drop trigger if exists on_auth_user_created_landlord on auth.users;
+create trigger on_auth_user_created_landlord
+  after insert on auth.users
+  for each row execute function public.handle_new_landlord();
+
+-- Stamp approved_at when status becomes approved.
+create or replace function public.landlord_profile_stamp()
+returns trigger
+language plpgsql set search_path = public, pg_temp
+as $$
+begin
+  if new.status = 'approved' and old.status is distinct from 'approved' then
+    new.approved_at = now();
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists landlord_profile_stamp on public.landlord_profile;
+create trigger landlord_profile_stamp
+  before update on public.landlord_profile
+  for each row execute function public.landlord_profile_stamp();
+
+-- Backfill: existing users keep access (approved). The owner of
+-- existing building/unit data becomes admin (Varun) — derived from
+-- data, no hardcoded email. Guarded so re-running never re-promotes
+-- someone after an admin already exists.
+insert into public.landlord_profile
+  (user_id, email, display_name, status, approved_at)
+select u.id, u.email,
+       coalesce(u.raw_user_meta_data ->> 'display_name',
+                u.raw_user_meta_data ->> 'full_name',
+                u.raw_user_meta_data ->> 'name'),
+       'approved', now()
+from auth.users u
+on conflict (user_id) do nothing;
+
+update public.landlord_profile
+   set is_admin = true, status = 'approved',
+       approved_at = coalesce(approved_at, now())
+ where user_id in (
+         select owner_id from public.unit
+         union
+         select owner_id from public.building
+       )
+   and not exists (select 1 from public.landlord_profile where is_admin);
+
+-- Profile RLS: see own row; admin sees all and approves/rejects
+-- others (never own row, so admin cannot demote/stop self).
+-- No client insert/delete: rows come from the sign-up trigger only.
+alter table public.landlord_profile enable row level security;
+
+drop policy if exists "own or admin read" on public.landlord_profile;
+drop policy if exists "admin update others" on public.landlord_profile;
+
+create policy "own or admin read" on public.landlord_profile
+  for select to authenticated
+  using (user_id = (select auth.uid()) or public.is_admin());
+create policy "admin update others" on public.landlord_profile
+  for update to authenticated
+  using (public.is_admin() and user_id <> (select auth.uid()))
+  with check (public.is_admin() and user_id <> (select auth.uid()));
+
+revoke all on public.landlord_profile from anon;
+revoke insert, delete on public.landlord_profile from authenticated;
+grant select on public.landlord_profile to authenticated;
+grant update (status, is_admin) on public.landlord_profile to authenticated;
+
+-- Fresh install bootstrap: the first landlord to sign up starts
+-- 'pending' and nobody is admin yet. After that first sign-up, run
+-- once in the SQL Editor (with that landlord's email):
+--   update public.landlord_profile
+--      set status = 'approved', is_admin = true, approved_at = now()
+--    where email = 'you@example.com';
+-- On the live project this is unnecessary: the approval migration
+-- backfills the existing data owner as approved admin.
+
 alter table building   enable row level security;
 alter table unit       enable row level security;
 alter table tenant     enable row level security;
 alter table rent_entry enable row level security;
 alter table payment    enable row level security;
 
+-- Owner-scoped AND approval-gated: an unapproved landlord sees and
+-- can change nothing, even with a valid login.
 create policy "owner full access" on building for all to authenticated
-  using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+  using (owner_id = (select auth.uid()) and public.is_approved_landlord())
+  with check (owner_id = (select auth.uid()) and public.is_approved_landlord());
 create policy "owner full access" on unit for all to authenticated
-  using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
+  using (owner_id = (select auth.uid()) and public.is_approved_landlord())
+  with check (owner_id = (select auth.uid()) and public.is_approved_landlord());
 create policy "owner full access" on tenant for all to authenticated
-  using (owner_id = (select auth.uid()))
-  with check (owner_id = (select auth.uid())
+  using (owner_id = (select auth.uid()) and public.is_approved_landlord())
+  with check (owner_id = (select auth.uid()) and public.is_approved_landlord()
     and (unit_id is null or exists (select 1 from unit u
       where u.id = unit_id and u.owner_id = (select auth.uid()))));
 create policy "owner full access" on rent_entry for all to authenticated
-  using (owner_id = (select auth.uid()))
-  with check (owner_id = (select auth.uid())
+  using (owner_id = (select auth.uid()) and public.is_approved_landlord())
+  with check (owner_id = (select auth.uid()) and public.is_approved_landlord()
     and exists (select 1 from tenant t
       where t.id = tenant_id and t.owner_id = (select auth.uid()))
     and (unit_id is null or exists (select 1 from unit u
       where u.id = unit_id and u.owner_id = (select auth.uid()))));
 create policy "owner full access" on payment for all to authenticated
-  using (owner_id = (select auth.uid()))
-  with check (owner_id = (select auth.uid())
+  using (owner_id = (select auth.uid()) and public.is_approved_landlord())
+  with check (owner_id = (select auth.uid()) and public.is_approved_landlord()
     and exists (select 1 from rent_entry r
       where r.id = rent_entry_id and r.owner_id = (select auth.uid())));
 
@@ -189,15 +327,18 @@ drop policy if exists "owner read"   on public.maintenance_request;
 drop policy if exists "owner update" on public.maintenance_request;
 
 create policy "owner read" on public.tenant_portal_access
-  for select to authenticated using (owner_id = (select auth.uid()));
+  for select to authenticated
+  using (owner_id = (select auth.uid()) and public.is_approved_landlord());
 create policy "owner read" on public.payment_claim
-  for select to authenticated using (owner_id = (select auth.uid()));
+  for select to authenticated
+  using (owner_id = (select auth.uid()) and public.is_approved_landlord());
 create policy "owner read" on public.maintenance_request
-  for select to authenticated using (owner_id = (select auth.uid()));
+  for select to authenticated
+  using (owner_id = (select auth.uid()) and public.is_approved_landlord());
 create policy "owner update" on public.maintenance_request
   for update to authenticated
-  using (owner_id = (select auth.uid()))
-  with check (owner_id = (select auth.uid()));
+  using (owner_id = (select auth.uid()) and public.is_approved_landlord())
+  with check (owner_id = (select auth.uid()) and public.is_approved_landlord());
 
 revoke all on public.tenant_portal_access, public.payment_claim,
               public.maintenance_request from anon;
@@ -238,6 +379,9 @@ language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_due int; v_paid int;
 begin
+  if not public.is_approved_landlord() then
+    raise exception 'account not approved';
+  end if;
   select amount_due into v_due from public.rent_entry where id = p_entry_id;
   if not found then return; end if;
   select coalesce(sum(amount), 0) into v_paid
@@ -261,6 +405,9 @@ language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_count int;
 begin
+  if not public.is_approved_landlord() then
+    raise exception 'account not approved';
+  end if;
   if p_month !~ '^\d{4}-(0[1-9]|1[0-2])$' then
     raise exception 'invalid month';
   end if;
@@ -286,6 +433,9 @@ language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_entry public.rent_entry; v_payment public.payment;
 begin
+  if not public.is_approved_landlord() then
+    raise exception 'account not approved';
+  end if;
   select * into v_entry from public.rent_entry
    where id = p_rent_entry_id and owner_id = auth.uid() for update;
   if not found then raise exception 'rent entry not found'; end if;
@@ -314,6 +464,9 @@ language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_token text;
 begin
+  if not public.is_approved_landlord() then
+    raise exception 'account not approved';
+  end if;
   if not exists (select 1 from public.tenant
                  where id = p_tenant_id and owner_id = auth.uid()) then
     raise exception 'tenant not found';
@@ -334,6 +487,9 @@ returns void
 language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 begin
+  if not public.is_approved_landlord() then
+    raise exception 'account not approved';
+  end if;
   update public.tenant_portal_access set revoked_at = now()
    where tenant_id = p_tenant_id and owner_id = auth.uid() and revoked_at is null;
 end;
@@ -505,6 +661,9 @@ declare
   v_tenant public.tenant;
   v_entry_id uuid;
 begin
+  if not public.is_approved_landlord() then
+    raise exception 'account not approved';
+  end if;
   select * into v_claim from public.payment_claim
    where id = p_claim_id and owner_id = auth.uid() for update;
   if not found then raise exception 'claim not found'; end if;
@@ -551,6 +710,9 @@ language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare v_claim public.payment_claim;
 begin
+  if not public.is_approved_landlord() then
+    raise exception 'account not approved';
+  end if;
   select * into v_claim from public.payment_claim
    where id = p_claim_id and owner_id = auth.uid() for update;
   if not found then raise exception 'claim not found'; end if;

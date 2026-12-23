@@ -28,6 +28,13 @@ export interface RentBalance {
   id: string; tenant_id: string; month: string; amount_due: number; paid: number; pending: number;
 }
 
+export type LandlordStatus = 'pending' | 'approved' | 'rejected';
+export interface LandlordProfile {
+  user_id: string; email: string | null; display_name: string | null;
+  status: LandlordStatus; is_admin: boolean;
+  created_at: string; approved_at: string | null;
+}
+
 export type ClaimStatus = 'pending' | 'confirmed' | 'rejected';
 export type RequestCategory = 'plumbing' | 'electrical' | 'cleaning' | 'appliance' | 'other';
 export type RequestStatus = 'open' | 'in_progress' | 'resolved' | 'closed';

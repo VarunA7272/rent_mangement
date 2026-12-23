@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { LANGS, LanguageService } from '../core/language.service';
@@ -14,6 +14,7 @@ import { SupabaseService } from '../core/supabase.service';
       <select [value]="lang.current()" (change)="lang.set($any($event.target).value)" aria-label="Language">
         @for (l of langs; track l.code) { <option [value]="l.code">{{ l.label }}</option> }
       </select>
+      @if (isAdmin()) { <a class="link" routerLink="/admin">👑 Approvals</a> }
       <button class="link" (click)="logout()">{{ 'auth.logout' | translate }}</button>
     </header>
     <main><router-outlet /></main>
@@ -44,6 +45,13 @@ export class Shell {
   private sb = inject(SupabaseService);
   private router = inject(Router);
   protected langs = LANGS;
+  protected isAdmin = signal(false);
+
+  constructor() {
+    this.sb.getMyProfile()
+      .then(p => this.isAdmin.set(!!p?.is_admin))
+      .catch(() => this.isAdmin.set(false));
+  }
 
   async logout() {
     await this.sb.signOut();

@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 import { createClient, Session, SupabaseClient } from '@supabase/supabase-js';
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from './supabase.config';
-import { Building, MaintenanceRequest, Payment, PaymentClaim, PayMethod, RentBalance, Tenant, TenantPortalData, Unit } from './models';
+import { Building, LandlordProfile, LandlordStatus, MaintenanceRequest, Payment, PaymentClaim, PayMethod, RentBalance, Tenant, TenantPortalData, Unit } from './models';
 
 export class TenantSaveError extends Error {
   constructor(
@@ -29,10 +29,44 @@ export class SupabaseService {
   }
   signOut() {
     this.setupDone = null;
+    this.profileCache = undefined;
     return this.client.auth.signOut();
   }
   signUp(email: string, password: string) {
-    return this.client.auth.signUp({ email, password });
+    return this.client.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } });
+  }
+
+  // ---- landlord approval ----
+  // Undefined = not checked yet this session; null = no profile row
+  // (treated as pending approval, never as approved).
+  profileCache: LandlordProfile | null | undefined = undefined;
+
+  async getMyProfile(force = false): Promise<LandlordProfile | null> {
+    if (!force && this.profileCache !== undefined) return this.profileCache;
+    await this.ready;
+    const userId = this.session()?.user.id;
+    if (!userId) return null;
+    const { data, error } = await this.client.from('landlord_profile')
+      .select('*').eq('user_id', userId).maybeSingle();
+    if (error) throw error;
+    this.profileCache = data as LandlordProfile | null;
+    return this.profileCache;
+  }
+
+  /** Admin only (RLS returns just the caller's own row for others). */
+  async listLandlordProfiles(): Promise<LandlordProfile[]> {
+    const { data, error } = await this.client.from('landlord_profile')
+      .select('*').order('created_at');
+    if (error) throw error;
+    return (data ?? []) as LandlordProfile[];
+  }
+
+  /** Admin only; RLS also blocks changing your own row. */
+  async setLandlordStatus(userId: string, status: LandlordStatus): Promise<void> {
+    const { data, error } = await this.client.from('landlord_profile')
+      .update({ status }).eq('user_id', userId).select('user_id').maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error('Could not update this landlord.');
   }
 
   async getUnits(): Promise<Unit[]> {

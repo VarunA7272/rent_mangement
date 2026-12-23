@@ -64,7 +64,7 @@ export class Login {
       if (error) { this.errorText.set(error.message); this.error.set(true); }
       else if (data.session) this.router.navigateByUrl('/dashboard');
       else {
-        this.notice.set('Account created. Please check your email to confirm, then log in.');
+        this.notice.set('Account created. Please check your email to confirm, then log in. After that, your account needs approval before you can set up your building — the app will show you how to ask on WhatsApp.');
         this.mode.set('login');
       }
       return;
