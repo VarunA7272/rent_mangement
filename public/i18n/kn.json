@@ -1,18 +1,37 @@
 {
-  "app": { "title": "Rent Manager" },
-  "nav": { "rooms": "Rooms", "payments": "Payments", "dashboard": "Summary" },
+  "app": {
+    "title": "Rent Manager"
+  },
+  "nav": {
+    "rooms": "Rooms",
+    "payments": "Payments",
+    "dashboard": "Summary"
+  },
   "auth": {
-    "email": "Email", "password": "Password", "login": "Log in", "logout": "Log out",
+    "email": "Email",
+    "password": "Password",
+    "login": "Log in",
+    "logout": "Log out",
     "error": "Wrong email or password. Try again."
   },
   "rooms": {
-    "floor": "Floor", "occupied": "Occupied", "vacant": "Vacant",
-    "detailTitle": "Room {{number}}", "notFound": "This room could not be found."
+    "floor": "Floor",
+    "occupied": "Occupied",
+    "vacant": "Vacant",
+    "detailTitle": "Room {{number}}",
+    "notFound": "This room could not be found."
   },
   "tenant": {
-    "name": "Name", "phone": "Phone", "moveInDate": "Move-in date", "deposit": "Deposit",
-    "monthlyRent": "Monthly rent", "rentDueDay": "Rent due day", "markAsPaid": "Mark as paid",
-    "notProvided": "Not provided", "save": "Save tenant", "saving": "Saving…",
+    "name": "Name",
+    "phone": "Phone",
+    "moveInDate": "Move-in date",
+    "deposit": "Deposit",
+    "monthlyRent": "Monthly rent",
+    "rentDueDay": "Rent due day",
+    "markAsPaid": "Mark as paid",
+    "notProvided": "Not provided",
+    "save": "Save tenant",
+    "saving": "Saving…",
     "validation": {
       "required": "This field is required.",
       "phone": "Enter a valid 10-digit phone number.",
@@ -24,7 +43,10 @@
       "status": "Room status could not be updated; the new tenant record was removed. Please try again.",
       "rollback": "Save failed and automatic cleanup could not be confirmed. Refresh the room and check its status before trying again.",
       "unknown": "Could not save the tenant. Check the room and try again."
-    }
+    },
+    "rentDate": "ಬಾಡಿಗೆ ದಿನಾಂಕ",
+    "ofEveryMonth": "ಪ್ರತಿ ತಿಂಗಳು",
+    "rentDateForm": "ಬಾಡಿಗೆ ದಿನಾಂಕ (ಪ್ರತಿ ತಿಂಗಳ ದಿನ, 1–28)"
   },
   "common": {
     "back": "Back",

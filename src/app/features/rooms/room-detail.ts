@@ -49,8 +49,8 @@ import { SupabaseService, TenantSaveError } from '../../core/supabase.service';
             <dd>₹{{ activeTenant.deposit | number: '1.0-0': 'en-IN' }}</dd>
             <dt>{{ 'tenant.monthlyRent' | translate }}</dt>
             <dd>₹{{ activeTenant.monthly_rent | number: '1.0-0': 'en-IN' }}</dd>
-            <dt>{{ 'tenant.rentDueDay' | translate }}</dt>
-            <dd>{{ activeTenant.rent_due_day }}</dd>
+            <dt>{{ 'tenant.rentDate' | translate }}</dt>
+            <dd>{{ ordinal(activeTenant.rent_due_day) }} {{ 'tenant.ofEveryMonth' | translate }}</dd>
           </dl>
           <button class="primary" type="button" (click)="goPayments()">💰 Rent / Payment</button>
           <button class="action" type="button" [disabled]="busy()" (click)="sendLink(activeTenant)">
@@ -117,7 +117,7 @@ import { SupabaseService, TenantSaveError } from '../../core/supabase.service';
           }
 
           <label>
-            {{ 'tenant.rentDueDay' | translate }}
+            {{ 'tenant.rentDateForm' | translate }}
             <input #dueDayField="ngModel" [(ngModel)]="formValues.rentDueDay" name="rentDueDay" type="number"
               inputmode="numeric" min="1" max="28" step="1" required />
           </label>
@@ -175,6 +175,12 @@ export class RoomDetail {
   protected readonly saveError = signal<'insert' | 'status' | 'rollback' | 'unknown' | null>(null);
   protected readonly saveErrorKey = signal('tenant.saveErrors.unknown');
   protected readonly busy = signal(false);
+  protected ordinal(day: number): string {
+    const suffix = day % 10 === 1 && day !== 11 ? 'st'
+      : day % 10 === 2 && day !== 12 ? 'nd'
+      : day % 10 === 3 && day !== 13 ? 'rd' : 'th';
+    return `${day}${suffix}`;
+  }
   protected readonly actionMessage = signal('');
   protected readonly formValues = {
     name: '',
