@@ -1,14 +1,15 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Tenant, Unit } from '../../core/models';
 import { SupabaseService } from '../../core/supabase.service';
 
 @Component({
   selector: 'app-rooms',
-  imports: [FormsModule, RouterLink, TranslatePipe],
+  imports: [RouterLink, TranslatePipe],
   template: `
+    @if (message()) { <p class="msg">{{ message() }}</p> }
+    <a class="primary manage" routerLink="/rooms/manage">⚙️ Manage rooms</a>
     <div class="legend">
       <span class="dot occupied"></span>{{ 'rooms.occupied' | translate }}
       <span class="dot vacant"></span>{{ 'rooms.vacant' | translate }}
@@ -16,14 +17,9 @@ import { SupabaseService } from '../../core/supabase.service';
     @if (loading()) { <p>{{ 'common.loading' | translate }}</p> }
     @if (!loading() && units().length === 0) {
       <section class="setup">
-        <h2>🏠 Add your rooms</h2>
-        <p>Example: 6 floors, 6 rooms on each floor makes rooms 101 to 606.</p>
-        <label>How many floors? <input type="number" inputmode="numeric" [(ngModel)]="floorCount" /></label>
-        <label>Rooms on each floor? <input type="number" inputmode="numeric" [(ngModel)]="perFloor" /></label>
-        <label>Rent for one room (₹) <input type="number" inputmode="numeric" [(ngModel)]="rent" /></label>
-        <button class="primary" [disabled]="adding()" (click)="addRooms()">
-          {{ adding() ? 'Adding…' : 'Add rooms' }}
-        </button>
+        <h2>🏠 No rooms yet</h2>
+        <p>Finish setting up your building to create your rooms.</p>
+        <a class="primary manage" routerLink="/setup">Set up my building →</a>
       </section>
     }
     @if (failed()) { <p class="err">{{ 'common.error' | translate }}</p> }
@@ -45,6 +41,10 @@ import { SupabaseService } from '../../core/supabase.service';
     }
   `,
   styles: `
+    .msg { border-radius: 12px; padding: .8rem; font-weight: 600;
+      background: #e3f2e7; color: #1e5c38; margin: 0 0 .8rem; }
+    .manage { display: block; text-align: center; text-decoration: none;
+      min-height: 58px; margin-bottom: .8rem; }
     .legend { display: flex; align-items: center; gap: .4rem; margin-bottom: .5rem; }
     .dot { width: .9rem; height: .9rem; border-radius: 50%; margin-left: .6rem; }
     .dot.occupied, .room.occupied { background: var(--ok); }
@@ -59,41 +59,27 @@ import { SupabaseService } from '../../core/supabase.service';
     .err { color: var(--bad); }
     .setup { background: #fff; border: 1px solid var(--line); border-radius: 14px;
       padding: 1rem; display: grid; gap: .8rem; }
-    .setup label { display: grid; gap: .3rem; font-weight: 700; }
-    .setup input { min-height: 56px; font-size: 1.2rem; padding: .7rem;
-      border: 1px solid var(--line); border-radius: 10px; }
+    .setup h2 { margin: 0; font-size: 1.1rem; }
+    .setup p { margin: 0; color: var(--muted); }
   `,
 })
 export class Rooms {
   private sb = inject(SupabaseService);
+  private route = inject(ActivatedRoute);
   protected units = signal<Unit[]>([]);
   protected tenants = signal<Tenant[]>([]);
   protected tenantNames = computed(() => new Map(this.tenants().map(tenant => [tenant.unit_id, tenant.name])));
   protected loading = signal(true);
-  protected adding = signal(false);
-  protected floorCount = 1;
-  protected perFloor = 6;
-  protected rent = 5000;
   protected failed = signal(false);
+  protected message = signal(this.route.snapshot.queryParamMap.get('msg') ?? '');
 
   // Top floor first, like looking at the building from outside.
   protected floors = computed(() => {
     const byFloor = new Map<number, Unit[]>();
     for (const u of this.units()) byFloor.set(u.floor, [...(byFloor.get(u.floor) ?? []), u]);
-    return [...byFloor.entries()].sort((a, b) => b[0] - a[0]).map(([floor, units]) => ({ floor, units }));
+    return [...byFloor.entries()].sort((a, b) => b[0] - a[0])
+      .map(([floor, units]) => ({ floor, units: units.sort((a, b) => a.room_number - b.room_number) }));
   });
-
-  protected async addRooms() {
-    this.adding.set(true);
-    try {
-      await this.sb.addUnitsBulk(
-        Math.max(1, Math.min(50, Math.round(this.floorCount))),
-        Math.max(1, Math.min(50, Math.round(this.perFloor))),
-        Math.max(0, Math.round(this.rent)));
-      this.units.set(await this.sb.getUnits());
-    } catch { this.failed.set(true); }
-    finally { this.adding.set(false); }
-  }
 
   constructor() {
     Promise.all([this.sb.getUnits(), this.sb.getActiveTenants()])

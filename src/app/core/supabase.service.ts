@@ -28,6 +28,7 @@ export class SupabaseService {
     return this.client.auth.signInWithPassword({ email, password });
   }
   signOut() {
+    this.setupDone = null;
     return this.client.auth.signOut();
   }
   signUp(email: string, password: string) {
@@ -121,14 +122,78 @@ export class SupabaseService {
       : await this.client.from('building').insert(b);
     if (error) throw error;
   }
-  async addUnitsBulk(floors: number, roomsPerFloor: number, defaultRent: number): Promise<number> {
+  async addUnitsBulk(floors: number, roomsPerFloor: number, defaultRent: number,
+                     scheme: 'floor' | 'sequential' = 'floor'): Promise<number> {
     const rows = [];
+    let seq = 1;
     for (let f = 1; f <= floors; f++)
       for (let r = 1; r <= roomsPerFloor; r++)
-        rows.push({ floor: f, room_number: f * 100 + r, default_rent: defaultRent, status: 'vacant' });
+        rows.push({ floor: f, room_number: scheme === 'floor' ? f * 100 + r : seq++,
+                    default_rent: defaultRent, status: 'vacant' });
     const { data, error } = await this.client.from('unit').insert(rows).select('id');
     if (error) throw error;
+    this.setupDone = true;
     return data?.length ?? 0;
+  }
+
+  // True once we know this landlord has rooms; avoids a query on every
+  // navigation. Null = not checked yet this session.
+  setupDone: boolean | null = null;
+
+  async hasUnits(): Promise<boolean> {
+    if (this.setupDone !== null) return this.setupDone;
+    const { data, error } = await this.client.from('unit').select('id').limit(1);
+    if (error) throw error;
+    this.setupDone = (data?.length ?? 0) > 0;
+    return this.setupDone;
+  }
+
+  // ---- manage rooms ----
+  async addUnit(floor: number, roomNumber: number, defaultRent: number): Promise<void> {
+    const { error } = await this.client.from('unit')
+      .insert({ floor, room_number: roomNumber, default_rent: defaultRent, status: 'vacant' });
+    if (error) throw error;
+    this.setupDone = true;
+  }
+  async addFloorUnits(floor: number, firstRoomNumber: number, count: number,
+                      defaultRent: number): Promise<void> {
+    const rows = Array.from({ length: count }, (_, i) => ({
+      floor, room_number: firstRoomNumber + i, default_rent: defaultRent, status: 'vacant',
+    }));
+    const { error } = await this.client.from('unit').insert(rows);
+    if (error) throw error;
+    this.setupDone = true;
+  }
+  async updateUnit(id: string, roomNumber: number, defaultRent: number): Promise<void> {
+    const { error } = await this.client.from('unit')
+      .update({ room_number: roomNumber, default_rent: defaultRent }).eq('id', id);
+    if (error) throw error;
+  }
+  async deleteUnits(ids: string[]): Promise<void> {
+    const { error } = await this.client.from('unit').delete().in('id', ids);
+    if (error) throw error;
+  }
+  /** Why each unit cannot be deleted, keyed by unit id. Empty = safe. */
+  async unitBlockReasons(unitIds: string[]): Promise<Map<string, string>> {
+    const reasons = new Map<string, string>();
+    if (!unitIds.length) return reasons;
+    const [tenants, entries] = await Promise.all([
+      this.client.from('tenant').select('unit_id, name, is_active').in('unit_id', unitIds),
+      this.client.from('rent_entry').select('unit_id').in('unit_id', unitIds),
+    ]);
+    if (tenants.error) throw tenants.error;
+    if (entries.error) throw entries.error;
+    for (const t of tenants.data ?? []) {
+      if (!t.unit_id) continue;
+      reasons.set(t.unit_id, t.is_active
+        ? `${t.name} is staying here. Mark the tenant moved out first.`
+        : 'An old tenant record is saved for this room, so it cannot be removed.');
+    }
+    for (const e of entries.data ?? []) {
+      if (e.unit_id && !reasons.has(e.unit_id))
+        reasons.set(e.unit_id, 'Rent history is saved for this room, so it cannot be removed.');
+    }
+    return reasons;
   }
   async vacateTenant(tenantId: string, unitId: string): Promise<void> {
     const { error } = await this.client.from('tenant')
